@@ -1,0 +1,8 @@
+rules:
+  - id: R1
+    name: brute_force
+    filter: "event_type = 'login'"
+    group_by: ip
+    window: "5 minutes"
+    count: rows
+    treshold: 10
