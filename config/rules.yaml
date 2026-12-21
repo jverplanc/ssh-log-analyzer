@@ -1,8 +1,101 @@
+# First ruleset for the SSH honeypot data
+# ----------------------------------------
+# Each block below is one rule. To add a rule: copy a block, give it a new id,
+# change the values. No Python changes needed.
+#
+# Two kinds of rules:
+#
+#   threshold  "too much of something in a short time"
+#              1. keep rows that match `filter`
+#              2. group them per `group_by` per time `window`
+#              3. count them (`count: rows`) or count different values (`count: distinct <column>`)
+#              4. alert when the count is higher than `threshold`
+#
+#   match      "one event is suspicious on its own"
+#              every row that matches `filter` is an alert
+#
+# Columns you can use in a filter (output of ingest.py):
+#   timestamp, session_id, event_type, ip, port, message, command, level, user, password
+#   event_type is one of: connect, login, disconnect, exec_command
+#
+# Filters are Spark SQL: =, AND, OR, LIKE ('%' = anything), RLIKE (regex), lower(), ...
+
 rules:
+
   - id: R1
     name: brute_force
+    description: Many login attempts from one IP in a short time
+    severity: high
+    type: threshold
     filter: "event_type = 'login'"
-    group_by: ip
+    group_by: [ip]
     window: "5 minutes"
     count: rows
-    treshold: 10
+    threshold: 10
+
+  - id: R2
+    name: password_spraying
+    description: One IP tries many different usernames
+    severity: high
+    type: threshold
+    filter: "event_type = 'login'"
+    group_by: [ip]
+    window: "10 minutes"
+    count: distinct user
+    threshold: 5
+
+  - id: R3
+    name: root_login
+    description: Login attempts on the root account (one alert per IP per hour)
+    severity: medium
+    type: threshold
+    filter: "event_type = 'login' AND user = 'root'"
+    group_by: [ip]
+    window: "1 hour"
+    count: rows
+    threshold: 0
+
+  - id: R4
+    name: shared_credential
+    description: The same username/password used by many different IPs (botnet)
+    severity: high
+    type: threshold
+    filter: "event_type = 'login'"
+    group_by: [user, password]
+    window: "1 day"
+    count: distinct ip
+    threshold: 10
+
+  - id: R5
+    name: connection_flood
+    description: Very many connections from one IP within an hour (scanning)
+    severity: low
+    type: threshold
+    filter: "event_type = 'connect'"
+    group_by: [ip]
+    window: "1 hour"
+    count: rows
+    threshold: 100
+
+  - id: R6
+    name: malicious_command
+    description: Command that opens a raw socket, downloads a file or drops a binary
+    severity: critical
+    type: match
+    filter: >
+      event_type = 'exec_command' AND (
+        command LIKE '%/dev/tcp/%'
+        OR command RLIKE '(wget|curl|tftp) '
+        OR command LIKE '%> /tmp/%'
+        OR command LIKE '%>/tmp/%'
+        OR command LIKE '%chmod +x%'
+      )
+
+  - id: R7
+    name: human_operator
+    description: Command with non-ASCII characters, e.g. typed on a Cyrillic keyboard
+    severity: medium
+    type: match
+    # [^\x00-\x7F] = any character outside plain ASCII (Cyrillic, Chinese, ...)
+    filter: >
+      event_type = 'exec_command' AND command RLIKE '[^\\x00-\\x7F]'
