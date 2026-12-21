@@ -31,8 +31,8 @@ def normalise_columns(df: DataFrame) -> DataFrame:
         F.regexp_replace(F.lower(F.trim("event_type")), "^ssh ", "").alias("event_type"),
         F.trim("ip").alias("ip"),
         F.expr("try_cast(port AS INT)").alias("port"),
-        F.trim("message").alias("message"),
-        F.trim("command").alias("command"),
+        F.regexp_replace("message", r"^\s+|\s+$", "").alias("message"),
+        F.regexp_replace("command", r"^\s+|\s+$", "").alias("command"),
         F.trim("level").alias("level"),
     )
 
